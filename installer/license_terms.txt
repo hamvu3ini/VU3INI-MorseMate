@@ -1,0 +1,37 @@
+﻿END-USER TERMS OF USE & LIABILITY DISCLAIMER
+
+VU3INI MorseMate (the “Software”) © Sasanka Boruah (VU3INI). Please read carefully.
+
+
+1. Personal & Amateur Radio Use Only. The Software is licensed, not sold, strictly for personal,
+non-commercial, educational and licensed amateur radio experimentation purposes. Any commercial use, resale,
+sublicensing or use in safety-of-life, emergency-dispatch or other critical communications is not permitted.
+Third-party open-source components remain subject to their own licences, which take precedence for those components.
+
+
+2. Operator Responsibility & Regulatory Compliance. You are solely responsible for ensuring that you hold
+a valid amateur radio licence issued by your national authority (for example WPC/ASOC in India, the FCC in the
+United States, Ofcom in the United Kingdom, or the equivalent authority) and that every transmission complies with
+all applicable frequency allocations, band plans, power limits, station identification rules, third-party traffic
+rules and telecommunications laws before any RF signal is transmitted. You must remain in control of your
+station at all times and must not leave the Software transmitting unattended.
+
+
+3. No Warranty & Limitation of Liability. The Software is provided “AS IS” and “AS
+AVAILABLE”, without warranty of any kind, express or implied, including without limitation warranties of
+merchantability, fitness for a particular purpose, accuracy of decoded text, and non-infringement. To the maximum
+extent permitted by law, Sasanka Boruah (VU3INI) assumes zero liability for any direct, indirect, incidental,
+special or consequential loss or damage, including transceiver or amplifier damage, improper CAT/CI-V configuration,
+RF exposure, unintended or stuck transmissions, interference, data loss, or regulatory violations, arising from the
+use or misuse of, or inability to use, the Software. You are responsible for RF exposure compliance at your station.
+
+
+4. Indemnity. You agree to indemnify and hold harmless Sasanka Boruah (VU3INI) from any claim, penalty or
+demand arising from your operation of your station or your breach of these Terms.
+
+
+5. General. If any provision is held unenforceable, the remaining provisions remain in effect. These Terms
+are governed by the laws of India. Contact: hamvu3ini@gmail.com.
+
+
+6. Binding Acceptance. By clicking 'Agree & Continue' (or 'OK'), you acknowledge that you have read, understood, and agree to be legally bound by these Terms of Use.

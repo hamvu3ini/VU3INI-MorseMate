@@ -1,0 +1,7 @@
+# Runtime (NVIDIA GPU build): onnxruntime-gpu with its CUDA 12 / cuDNN 9 runtime wheels,
+# so no separate CUDA Toolkit install is needed on the target PC (NVIDIA driver only).
+numpy>=1.26,<3
+onnxruntime-gpu[cuda,cudnn]>=1.21
+PySide6>=6.7
+sounddevice>=0.5
+pyserial>=3.5

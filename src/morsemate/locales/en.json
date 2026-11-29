@@ -1,0 +1,12 @@
+{
+  "_language": "English",
+  "settings": "Settings",
+  "help": "Help (F1)",
+  "about": "About",
+  "connect": "Connect",
+  "disconnect": "Disconnect",
+  "abort": "TX ABORT (ESC)",
+  "start_rx": "Start RX (F9)",
+  "stop_rx": "Stop RX (F9)",
+  "autotune": "Autotune"
+}

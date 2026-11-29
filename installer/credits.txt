@@ -1,0 +1,24 @@
+﻿VU3INI MorseMate
+Created by Sasanka Boruah (VU3INI)
+
+With thanks to the creators and contributors of:
+
+
+* e04 — deepcw-engine & the DeepCW neural CW models (MIT), and HamNoise neural noise reduction (MIT)
+
+* The Hamlib Development Team — original authors Frank Singleton (VK3FCS) and Stéphane Fillod (F8CFE);
+Nate Bargmann (N0NB), Mike Black (W9MDB), George Baltz (N3GB) and all Hamlib contributors (LGPL/GPL)
+
+* ONNX Runtime (Microsoft, MIT)
+
+* Python (Python Software Foundation)
+
+* PySide6 / Qt (The Qt Company, LGPLv3)
+
+* NumPy (NumPy developers, BSD)
+
+* SoundDevice / PortAudio (Matthias Geier; Ross Bencina, Phil Burk et al., MIT)
+
+* PySerial (Chris Liechti, BSD)
+
+* PyInstaller and Inno Setup (Jordan Russell & Martijn Laan)
