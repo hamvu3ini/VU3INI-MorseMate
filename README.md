@@ -45,8 +45,7 @@ build_release.py        one-command release builder
 - **Build_Installer.bat** - builds `dist\VU3INI_MorseMate_v<ver>.zip` with the Setup wizard.
   Add `cpu` for a smaller CPU-only installer, or `patch` / `minor` / `major` to bump the version first.
 
-- **Publish_to_GitHub.bat** - commits the source, creates/pushes the public `VU3INI-MorseMate` repository with the
-  signed-in GitHub CLI, and attaches `dist\VU3INI_MorseMate_v<ver>.zip` as the GitHub Release (offers to build it).
+
 
 ## Run from source manually (Windows 10/11)
 
