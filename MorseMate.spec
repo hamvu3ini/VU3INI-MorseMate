@@ -30,6 +30,8 @@ else:
 datas.append((str(ROOT / "bin" / "hamnoise" / "LICENSE-HamNoise.txt"), "bin/hamnoise"))
 
 # onnxruntime (CPU or GPU flavour) + optional NVIDIA CUDA/cuDNN runtime wheels
+# IANA time-zone database for the timestamp zone picker (Windows has none built in)
+datas += collect_data_files("tzdata")
 binaries += collect_dynamic_libs("onnxruntime")
 datas += collect_data_files("onnxruntime")
 for pkg in ("nvidia.cuda_runtime", "nvidia.cublas", "nvidia.cudnn", "nvidia.cufft", "nvidia.curand",
@@ -50,7 +52,7 @@ a = Analysis(
     pathex=[str(ROOT / "src")],
     binaries=binaries,
     datas=datas,
-    hiddenimports=["onnxruntime", "serial.tools.list_ports", "sounddevice", "_sounddevice"],
+    hiddenimports=["onnxruntime", "serial.tools.list_ports", "sounddevice", "_sounddevice", "tzdata", "zoneinfo"],
     excludes=["tkinter", "matplotlib", "scipy", "pandas", "PySide6.QtWebEngineCore", "PySide6.Qt3DCore",
               "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtMultimedia", "PySide6.QtPdf", "PySide6.QtCharts"],
     noarchive=False,

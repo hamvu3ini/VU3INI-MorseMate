@@ -90,6 +90,8 @@ Name: "{autodesktop}\VU3INI MorseMate"; Filename: "{app}\{#AppExe}"; WorkingDir:
 Filename: "{sys}\pnputil.exe"; Parameters: "/add-driver ""{app}\drivers\cp210x\silabser.inf"" /install"; StatusMsg: "Installing Silicon Labs CP210x USB-to-UART driver..."; Flags: runhidden waituntilterminated; Tasks: cp210x
 #endif
 Filename: "{app}\{#AppExe}"; Description: "Launch VU3INI MorseMate"; Flags: nowait postinstall skipifsilent
+; silent upgrade started by the in-app updater: start the new version again
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"

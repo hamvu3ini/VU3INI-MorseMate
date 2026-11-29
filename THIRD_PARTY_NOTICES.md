@@ -15,6 +15,7 @@ Each remains under its own licence; full licence texts are installed next to the
 | NumPy | NumPy developers | BSD-3-Clause | `_internal/numpy/` |
 | python-sounddevice / PortAudio | Matthias Geier / Ross Bencina, Phil Burk et al. | MIT | `_internal/_sounddevice_data/` |
 | pySerial | Chris Liechti | BSD-3-Clause | `_internal/serial/` |
+| tzdata (IANA time-zone database for Python) | Python Software Foundation / IANA | Apache-2.0 / public domain | `_internal/tzdata/` |
 | PyInstaller bootloader | PyInstaller team | GPL-2.0 with bootloader exception | `VU3INI MorseMate.exe` |
 | Inno Setup | Jordan Russell, Martijn Laan | Inno Setup licence | setup program |
 | Silicon Labs CP210x VCP driver (optional) | Silicon Laboratories | Silicon Labs licence | `drivers/cp210x/` |

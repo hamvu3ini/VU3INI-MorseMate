@@ -14,6 +14,11 @@ Offline CW (Morse) decoder, keyer, waterfall and ADIF logger for the **Icom IC-7
   VFO A/B, CW/CW-R, FIL1–3, keyer WPM, BK-IN, pitch, instant **ESC** abort, 12 macros, live type-ahead.
 - **Compute manager**: Auto / CPU / NVIDIA GPU / Hybrid (primary model on GPU, skimmer channels on CPU) with
   automatic CUDA out-of-memory fallback to CPU without losing audio.
+- Timestamps in the RX and TX windows in any time zone (e.g. Asia/Kolkata, UTC+05:30) and format; ADIF stays UTC.
+- Editable F1–F12 macros (Settings > Macros, or right-click a macro button) with tag buttons, live preview,
+  import/export.
+- (i) help icons next to every control and setting: hover to read, move away to close.
+- One-click updates from GitHub (hamvu3ini/VU3INI-MorseMate), daily check at start-up, skip-version, offline lock.
 - 4"×3" Terms-of-Use splash gate, Dark/Light themes, searchable offline Help (F1), full Settings, About.
 
 ## Project layout
@@ -42,10 +47,13 @@ build_release.py        one-command release builder
 - **Run_MorseMate.bat** - double-click. The first run installs Python 3.12 if needed, sets up a private `.venv`
   (GPU packages when an NVIDIA card is found, CPU otherwise) and starts MorseMate; later runs start it at once.
   `Run_MorseMate.bat debug` keeps a console open to show errors; `cpu` forces CPU packages; `reset` starts setup over.
+- **Update_MorseMate.bat** - updates a source copy from GitHub (`yes` = without asking). Installed copies use the
+  **Updates** button in the program, which downloads the release installer, verifies it and upgrades silently.
 - **Build_Installer.bat** - builds `dist\VU3INI_MorseMate_v<ver>.zip` with the Setup wizard.
   Add `cpu` for a smaller CPU-only installer, or `patch` / `minor` / `major` to bump the version first.
 
-
+- **Publish_to_GitHub.bat** - commits the source, creates/pushes the public `VU3INI-MorseMate` repository with the
+  signed-in GitHub CLI, and attaches `dist\VU3INI_MorseMate_v<ver>.zip` as the GitHub Release (offers to build it).
 
 ## Run from source manually (Windows 10/11)
 
@@ -56,6 +64,15 @@ pip install -r requirements.txt          (or requirements-gpu.txt for NVIDIA CUD
 set PYTHONPATH=src
 python -m morsemate
 ```
+
+## Publishing an update (for the author)
+
+1. Make the changes, then `py -3.12 build_release.py --bump minor` (or `patch`) - this raises version.json,
+   runs the tests and builds `dist\VU3INI_MorseMate_v<ver>.zip`.
+2. Push the source to GitHub (`git add -A`, `git commit`, `git push`). Source copies can update from `main` now.
+3. Create a GitHub Release tagged `v<ver>` and attach `dist\VU3INI_MorseMate_v<ver>.zip` (exactly that name):
+   `gh release create v<ver> dist\VU3INI_MorseMate_v<ver>.zip --title "VU3INI MorseMate v<ver>" --notes "..."`.
+   Installed copies find it with the Updates button. The release notes are shown in the update window.
 
 ## Build the installer
 

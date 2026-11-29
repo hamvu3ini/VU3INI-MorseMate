@@ -26,7 +26,7 @@ if /i "%MODE%"=="reset" (
     set "MODE="
 )
 
-if exist "%MARKER%" goto launch
+if exist "%MARKER%" goto check_packages
 
 rem ---------------------------------------------------------------- find Python
 echo.
@@ -83,9 +83,25 @@ set "FLAVOR=CPU"
 if errorlevel 1 goto fail
 
 :installed
-> "%MARKER%" echo %FLAVOR%
+> "%MARKER%" echo %REQ%
+copy /y "%REQ%" "%VENV%\installed_requirements.txt" >nul
 echo  Setup complete (%FLAVOR%).
 echo.
+goto launch
+
+rem ---------------------------------------------------------------- after an update: new packages?
+:check_packages
+set /p REQ=<"%MARKER%"
+rem v1.0.x markers hold the flavour name instead of the file name
+if /i "%REQ%"=="NVIDIA GPU" set "REQ=requirements-gpu.txt"
+if /i "%REQ%"=="CPU" set "REQ=requirements.txt"
+if not exist "%REQ%" set "REQ=requirements.txt"
+fc /b "%REQ%" "%VENV%\installed_requirements.txt" >nul 2>&1
+if not errorlevel 1 goto launch
+echo  MorseMate was updated - installing new packages...
+"%VENV%\Scripts\python.exe" -m pip install -r "%REQ%" --disable-pip-version-check
+if errorlevel 1 goto fail
+copy /y "%REQ%" "%VENV%\installed_requirements.txt" >nul
 
 rem ---------------------------------------------------------------- launch
 :launch

@@ -2,22 +2,24 @@
 from __future__ import annotations
 
 import copy
+import json
 import threading
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-                               QFileDialog, QFontComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
-                               QWidget)
+from PySide6.QtGui import QColor, QFont, QTextCursor
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QCompleter, QDialog, QDialogButtonBox,
+                               QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QGridLayout, QGroupBox,
+                               QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
+                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from .. import audio, i18n, updater
+from .. import audio, i18n, timefmt, updater
 from ..compute import MODES, HardwareInfo
-from ..config import COLOR_MAPS, MODEL_CHOICES, TIMESTAMP_FORMATS, Settings
-from ..macros import TAGS
+from ..config import COLOR_MAPS, DEFAULT_MACROS, MODEL_CHOICES, TIMESTAMP_FORMATS, Settings
+from ..macros import TAGS, expand
 from ..rig.base import RIG_PROFILES
 from ..rig.ports import scan_ports
 from ..rig.yaesu import WIDTH_HZ
+from .info import decorate_form
 
 BAUDS = (4800, 9600, 19200, 38400, 57600, 115200)
 KEYING = ("Native CAT/CI-V Text", "DTR", "RTS")
@@ -48,12 +50,15 @@ def _spin(lo, hi, val, suffix="") -> QSpinBox:
 class SettingsDialog(QDialog):
     updateResult = Signal(str)
 
-    def __init__(self, settings: Settings, hardware: HardwareInfo | None = None, parent=None) -> None:
+    def __init__(self, settings: Settings, hardware: HardwareInfo | None = None, parent=None,
+                 preview_values: dict[str, str] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings - VU3INI MorseMate")
-        self.resize(760, 600)
+        self.resize(1000, 700)
         self.s = copy.deepcopy(settings)
         self.hw = hardware
+        self.preview_values = preview_values or {"{HISCALL}": "W1AW", "{RST}": "599", "{NAME}": "HIRAM",
+                                                 "{QTH}": "NEWINGTON"}
         lay = QVBoxLayout(self)
         self.tabs = QTabWidget()
         lay.addWidget(self.tabs, 1)
@@ -64,12 +69,20 @@ class SettingsDialog(QDialog):
         self._appearance_tab()
         self._storage_tab()
         self._macros_tab()
+        self._decorate()
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel | QDialogButtonBox.RestoreDefaults)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         bb.button(QDialogButtonBox.RestoreDefaults).clicked.connect(self._defaults)
         lay.addWidget(bb)
         self.updateResult.connect(self._show_update)
+
+    def _decorate(self) -> None:
+        """(i) icon on every Settings row (see ui/info.py for the texts)."""
+        for i in range(self.tabs.count()):
+            lay = self.tabs.widget(i).layout()
+            if isinstance(lay, QFormLayout):
+                decorate_form(lay)
 
     # ------------------------------------------------------------------ tabs
     def _page(self, title: str) -> QFormLayout:
@@ -188,7 +201,7 @@ class SettingsDialog(QDialog):
         self.skim.setToolTip("Extra channels decoded with the narrow model on CPU (Hybrid mode)")
         self.offline = QCheckBox("Offline mode lock (never use the network)")
         self.offline.setChecked(s.offline_lock)
-        self.check_btn = QPushButton("Check for updates now")
+        self.check_btn = QPushButton("Check for model updates now")
         self.check_btn.clicked.connect(self._check_updates)
         self.dl = QCheckBox("Download newer models")
         self.upd_label = QLabel("")
@@ -213,6 +226,15 @@ class SettingsDialog(QDialog):
         f.addRow("Skimmer channels:", self.skim)
         f.addRow("", self.offline)
         f.addRow("Online updates:", row)
+        sw = QHBoxLayout()
+        self.sw_check_btn = QPushButton("Check for MorseMate updates now...")
+        self.sw_check_btn.clicked.connect(self._software_update)
+        sw.addWidget(self.sw_check_btn)
+        sw.addStretch(1)
+        f.addRow("Software update:", sw)
+        self.auto_update = QCheckBox("Check for MorseMate updates at startup")
+        self.auto_update.setChecked(s.check_updates_startup)
+        f.addRow("", self.auto_update)
         f.addRow("", self.upd_label)
 
     def _fill_devices(self) -> None:
@@ -226,6 +248,10 @@ class SettingsDialog(QDialog):
                     combo.addItem(d.label(), d.label())
             i = combo.findData(cur)
             combo.setCurrentIndex(max(0, i))
+
+    def _software_update(self) -> None:
+        from .update_dialog import UpdateDialog
+        UpdateDialog(self.s.update_repo, self.offline.isChecked(), self).exec()
 
     def _check_updates(self) -> None:
         self.upd_label.setText("Checking...")
@@ -337,38 +363,241 @@ class SettingsDialog(QDialog):
         return w, e
 
     def _storage_tab(self) -> None:
-        f = self._page("Storage && Logging")
+        f = self._page("Storage, Logging && Time")
         s = self.s
         w1, self.adif_dir = self._dir_row(s.adif_dir)
         w2, self.tr_dir = self._dir_row(s.transcript_dir)
         w3, self.wav_dir = self._dir_row(s.wav_dir)
+        self.tz = QComboBox()
+        self.tz.setObjectName("TimeZone")
+        self.tz.setEditable(True)
+        self.tz.setInsertPolicy(QComboBox.NoInsert)
+        for zone in timefmt.all_zones():
+            self.tz.addItem(timefmt.label(zone), zone)
+        i = self.tz.findData(s.timestamp_zone)
+        if i < 0:
+            self.tz.addItem(timefmt.label(s.timestamp_zone), s.timestamp_zone)
+            i = self.tz.count() - 1
+        self.tz.setCurrentIndex(i)
+        comp = QCompleter(self.tz.model(), self.tz)
+        comp.setFilterMode(Qt.MatchContains)
+        comp.setCaseSensitivity(Qt.CaseInsensitive)
+        comp.setCompletionMode(QCompleter.PopupCompletion)
+        self.tz.setCompleter(comp)
+        self.tz.lineEdit().setPlaceholderText("Type a city, e.g. Kolkata")
         self.tsfmt = _combo(TIMESTAMP_FORMATS, s.timestamp_format)
+        self.ts_preview = QLabel()
+        self.ts_preview.setObjectName("Subtle")
+        self.ts_tx = QCheckBox("Timestamp transmitted text in the TX window too")
+        self.ts_tx.setChecked(s.timestamp_tx)
+        self.tz.currentIndexChanged.connect(self._ts_preview)
+        self.tsfmt.currentIndexChanged.connect(self._ts_preview)
         self.autosave = QCheckBox("Auto-save session transcript")
         self.autosave.setChecked(s.autosave_transcript)
         f.addRow("ADIF logs folder:", w1)
         f.addRow("RX transcripts folder:", w2)
         f.addRow("WAV recordings folder:", w3)
+        f.addRow("Timestamp time zone:", self.tz)
         f.addRow("Timestamp format:", self.tsfmt)
+        f.addRow("Preview:", self.ts_preview)
+        f.addRow("", self.ts_tx)
         f.addRow("", self.autosave)
+        self._ts_preview()
 
+    def _zone(self) -> str:
+        """Zone from the picker; also accepts text typed as 'Asia/Kolkata' or 'UTC+05:30'."""
+        data = self.tz.currentData()
+        typed = self.tz.currentText().strip()
+        if data and self.tz.itemText(self.tz.currentIndex()) == typed:
+            return data
+        for i in range(self.tz.count()):
+            if typed.lower() in (self.tz.itemData(i).lower(), self.tz.itemText(i).lower()):
+                return self.tz.itemData(i)
+        if timefmt.resolve(typed) is not None and typed and (typed.upper().startswith("UTC") or "/" in typed):
+            return typed
+        return data or "UTC"
+
+    def _ts_preview(self, *_args) -> None:
+        zone = self._zone()
+        self.ts_preview.setText(f"[{timefmt.format_timestamp(self.tsfmt.currentData(), zone)}]  CQ CQ DE "
+                                f"{self.s.callsign or 'VU3INI'}   (ADIF log times always stay in UTC)")
+
+    # ------------------------------------------------------------------ macros
     def _macros_tab(self) -> None:
         w = QWidget()
         v = QVBoxLayout(w)
+        intro = QLabel("Edit the F1-F12 macro buttons. Select a row, change its label and text below, and click OK "
+                       "to save. Click a tag button to insert it where the cursor is.")
+        intro.setWordWrap(True)
+        intro.setObjectName("Subtle")
+        v.addWidget(intro)
         self.macro_table = QTableWidget(12, 2)
         self.macro_table.setObjectName("MacroTable")
-        self.macro_table.setHorizontalHeaderLabels(["Label", "Text"])
+        self.macro_table.setHorizontalHeaderLabels(["Button label", "Text sent"])
         self.macro_table.setVerticalHeaderLabels([f"F{i + 1}" for i in range(12)])
         self.macro_table.horizontalHeader().setStretchLastSection(True)
+        self.macro_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.macro_table.setSelectionMode(QTableWidget.SingleSelection)
         for r, (label, text) in enumerate(self.s.macros):
             self.macro_table.setItem(r, 0, QTableWidgetItem(label))
             self.macro_table.setItem(r, 1, QTableWidgetItem(text))
-        self.macro_table.setColumnWidth(0, 110)
+        self.macro_table.setColumnWidth(0, 120)
         v.addWidget(self.macro_table, 1)
-        tags = QLabel("Tags: " + "  ".join(TAGS) + "   Prosigns: <AR> <SK> <BT> <KN>")
-        tags.setWordWrap(True)
-        tags.setObjectName("Subtle")
-        v.addWidget(tags)
-        self.tabs.addTab(w, "Macros")
+
+        box = QGroupBox("Selected macro")
+        g = QGridLayout(box)
+        self.macro_key = QLabel("F1")
+        self.macro_key.setStyleSheet("font-weight:700;")
+        self.macro_label = QLineEdit()
+        self.macro_label.setObjectName("MacroLabelEdit")
+        self.macro_label.setMaxLength(14)
+        self.macro_label.setPlaceholderText("Button label (max 14 characters)")
+        self.macro_text = QPlainTextEdit()
+        self.macro_text.setObjectName("MacroTextEdit")
+        self.macro_text.setMaximumHeight(70)
+        self.macro_text.setPlaceholderText("Text to send, e.g. CQ CQ DE {MYCALL} {MYCALL} K")
+        g.addWidget(self.macro_key, 0, 0)
+        g.addWidget(self.macro_label, 0, 1)
+        g.addWidget(self.macro_text, 1, 0, 1, 2)
+        tags = QHBoxLayout()
+        tags.setSpacing(3)
+        for tag, desc in list(TAGS.items()) + [("<AR>", "End of message (+)"), ("<SK>", "End of contact"),
+                                                ("<BT>", "Break / pause (=)"), ("<KN>", "Go ahead, named station only")]:
+            b = QPushButton(tag)
+            b.setObjectName("TagButton")
+            b.setToolTip(desc)
+            b.setStyleSheet("padding:2px 5px; font-size:8pt;")
+            b.clicked.connect(lambda _=False, t=tag: self._insert_tag(t))
+            tags.addWidget(b)
+        tags.addStretch(1)
+        g.addLayout(tags, 2, 0, 1, 2)
+        self.macro_preview = QLabel()
+        self.macro_preview.setObjectName("MacroPreview")
+        self.macro_preview.setWordWrap(True)
+        g.addWidget(QLabel("Sends:"), 3, 0)
+        g.addWidget(self.macro_preview, 3, 1)
+        row = QHBoxLayout()
+        self.macro_reset = QPushButton("Reset this macro")
+        self.macro_reset_all = QPushButton("Reset all 12 to defaults")
+        self.macro_export = QPushButton("Export...")
+        self.macro_import = QPushButton("Import...")
+        for b in (self.macro_reset, self.macro_reset_all, self.macro_export, self.macro_import):
+            row.addWidget(b)
+        row.addStretch(1)
+        g.addLayout(row, 4, 0, 1, 2)
+        v.addWidget(box)
+        self.tabs.addTab(w, "Macros (F1-F12)")
+        self._macro_loading = False
+        self.macro_table.currentCellChanged.connect(lambda r, *_: self._load_macro(r))
+        self.macro_label.textEdited.connect(self._store_macro)
+        self.macro_text.textChanged.connect(self._store_macro)
+        self.macro_table.itemChanged.connect(lambda *_: self._load_macro(self.macro_table.currentRow(), True))
+        self.macro_reset.clicked.connect(self._reset_macro)
+        self.macro_reset_all.clicked.connect(self._reset_all_macros)
+        self.macro_export.clicked.connect(self._export_macros)
+        self.macro_import.clicked.connect(self._import_macros)
+        self.macro_table.setCurrentCell(0, 1)
+        self._load_macro(0)
+
+    def select_macro(self, row: int) -> None:
+        """Open the Macros tab with row ``row`` (0 = F1) selected and ready to edit."""
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i).startswith("Macros"):
+                self.tabs.setCurrentIndex(i)
+        self.macro_table.setCurrentCell(max(0, min(11, row)), 1)
+        self._load_macro(row)
+        self.macro_text.setFocus()
+
+    def _load_macro(self, row: int, keep_cursor: bool = False) -> None:
+        if row < 0 or self._macro_loading:
+            return
+        self._macro_loading = True
+        lab = self.macro_table.item(row, 0)
+        txt = self.macro_table.item(row, 1)
+        self.macro_key.setText(f"F{row + 1}")
+        self.macro_label.setText(lab.text() if lab else "")
+        if not keep_cursor or self.macro_text.toPlainText() != (txt.text() if txt else ""):
+            self.macro_text.setPlainText(txt.text() if txt else "")
+            self.macro_text.moveCursor(QTextCursor.End)
+        self._macro_loading = False
+        self._update_macro_preview()
+
+    def _store_macro(self) -> None:
+        if self._macro_loading:
+            return
+        row = self.macro_table.currentRow()
+        if row < 0:
+            return
+        self._macro_loading = True
+        text = " ".join(self.macro_text.toPlainText().split())
+        self.macro_table.setItem(row, 0, QTableWidgetItem(self.macro_label.text()))
+        self.macro_table.setItem(row, 1, QTableWidgetItem(text))
+        self._macro_loading = False
+        self._update_macro_preview()
+
+    def _update_macro_preview(self) -> None:
+        from ..morse import normalise_text
+        vals = dict(self.preview_values)
+        st = self.s
+        for tag, value in (("{MYCALL}", st.callsign), ("{MYNAME}", st.name), ("{MYQTH}", st.qth),
+                           ("{MYGRID}", st.grid), ("{EXCH}", st.exchange), ("{RIG}", st.rig_desc)):
+            vals.setdefault(tag, value)
+        out = normalise_text(expand(self.macro_text.toPlainText(), vals))
+        self.macro_preview.setText(out or "(nothing)")
+
+    def _insert_tag(self, tag: str) -> None:
+        cur = self.macro_text.textCursor()
+        text = self.macro_text.toPlainText()
+        before = text[cur.position() - 1:cur.position()] if cur.position() else ""
+        after = text[cur.position():cur.position() + 1]
+        cur.insertText(("" if before in ("", " ") else " ") + tag + ("" if after == " " else " "))
+        self.macro_text.setTextCursor(cur)
+        self.macro_text.setFocus()
+
+    def _reset_macro(self) -> None:
+        row = max(0, self.macro_table.currentRow())
+        label, text = DEFAULT_MACROS[row]
+        self.macro_table.setItem(row, 0, QTableWidgetItem(label))
+        self.macro_table.setItem(row, 1, QTableWidgetItem(text))
+        self._load_macro(row)
+
+    def _reset_all_macros(self) -> None:
+        if QMessageBox.question(self, "Reset macros", "Replace all 12 macros with the defaults?") != QMessageBox.Yes:
+            return
+        for r, (label, text) in enumerate(DEFAULT_MACROS):
+            self.macro_table.setItem(r, 0, QTableWidgetItem(label))
+            self.macro_table.setItem(r, 1, QTableWidgetItem(text))
+        self._load_macro(max(0, self.macro_table.currentRow()))
+
+    def _macro_list(self) -> list[list[str]]:
+        out = []
+        for r in range(12):
+            lab = self.macro_table.item(r, 0)
+            txt = self.macro_table.item(r, 1)
+            out.append([lab.text() if lab and lab.text().strip() else f"F{r + 1}", txt.text() if txt else ""])
+        return out
+
+    def _export_macros(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Export macros", "MorseMate_macros.json", "Macros (*.json)")
+        if path:
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(self._macro_list(), fh, indent=2)
+
+    def _import_macros(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Import macros", "", "Macros (*.json)")
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            assert isinstance(data, list) and len(data) == 12 and all(len(m) == 2 for m in data)
+        except Exception:  # noqa: BLE001
+            QMessageBox.warning(self, "Import macros", "That file is not a MorseMate macro file (12 macros).")
+            return
+        for r, (label, text) in enumerate(data):
+            self.macro_table.setItem(r, 0, QTableWidgetItem(str(label)))
+            self.macro_table.setItem(r, 1, QTableWidgetItem(str(text)))
+        self._load_macro(max(0, self.macro_table.currentRow()))
 
     # ------------------------------------------------------------------ result
     def _defaults(self) -> None:
@@ -383,6 +612,7 @@ class SettingsDialog(QDialog):
         self._appearance_tab()
         self._storage_tab()
         self._macros_tab()
+        self._decorate()
         self.tabs.setCurrentIndex(idx)
 
     def result_settings(self) -> Settings:
@@ -414,6 +644,7 @@ class SettingsDialog(QDialog):
         s.confidence_threshold = round(self.conf.value(), 2)
         s.beam_width, s.skimmer_channels = self.beam.value(), self.skim.value()
         s.offline_lock = self.offline.isChecked()
+        s.check_updates_startup = self.auto_update.isChecked()
         s.compute_mode = self.cmode.currentData()
         s.cuda_device, s.cpu_threads, s.oom_fallback = self.cuda.value(), self.threads.value(), self.oom.isChecked()
         s.callsign = self.call.text().strip().upper()
@@ -429,11 +660,9 @@ class SettingsDialog(QDialog):
         s.colormap = self.cmap.currentData()
         s.adif_dir, s.transcript_dir, s.wav_dir = self.adif_dir.text(), self.tr_dir.text(), self.wav_dir.text()
         s.timestamp_format = self.tsfmt.currentData()
+        s.timestamp_zone = self._zone()
+        s.timestamp_tx = self.ts_tx.isChecked()
         s.autosave_transcript = self.autosave.isChecked()
-        macros = []
-        for r in range(12):
-            lab = self.macro_table.item(r, 0)
-            txt = self.macro_table.item(r, 1)
-            macros.append([lab.text() if lab else f"F{r + 1}", txt.text() if txt else ""])
+        macros = self._macro_list()
         s.macros = macros
         return s

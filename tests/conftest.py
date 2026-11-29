@@ -8,6 +8,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["MORSEMATE_HOME"] = tempfile.mkdtemp(prefix="morsemate_test_")
+os.environ["MORSEMATE_NO_UPDATE_CHECK"] = "1"
 
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402

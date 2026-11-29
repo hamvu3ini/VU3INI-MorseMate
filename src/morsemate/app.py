@@ -64,7 +64,11 @@ def selftest() -> int:
         report[name] = {"decoded": out, "device": sess.device}
     report["hamnoise"] = denoise.make_denoiser(1.0).name
     report["rigctld"] = (hamlib_dir() / ("rigctld.exe" if os.name == "nt" else "rigctld")).exists()
-    ok = all(report[n]["decoded"] == text for n in ("model.onnx", "model_narrow.onnx"))
+    from . import timefmt
+    report["timezones"] = len(timefmt.all_zones())
+    report["kolkata"] = timefmt.offset_text("Asia/Kolkata")
+    ok = all(report[n]["decoded"] == text for n in ("model.onnx", "model_narrow.onnx")) and \
+        report["timezones"] > 300 and report["kolkata"] == "UTC+05:30"
     out = json.dumps(report, indent=2)
     target = os.environ.get("MORSEMATE_SELFTEST_OUT")   # windowed exe has no console
     if target:
@@ -78,6 +82,9 @@ def selftest() -> int:
 def main() -> int:
     if "--selftest" in sys.argv:
         return selftest()
+    if "--update" in sys.argv:
+        from .updater import cli
+        return cli(assume_yes="--yes" in sys.argv)
     if os.name == "nt":
         try:  # taskbar grouping + own icon
             import ctypes

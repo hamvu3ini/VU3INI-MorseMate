@@ -177,12 +177,14 @@ def test_help_indexing_and_search(qtbot):
 def test_settings_persistence_roundtrip(tmp_path):
     p = tmp_path / "s.json"
     s = config.Settings(rig="IC-7300MK2", civ_address=0xB6, compute_mode="Hybrid CPU+GPU", font_size=18,
-                        colormap="Magma", timestamp_format="Local 12h", keying="DTR")
+                        colormap="Magma", timestamp_format="hh:mm:ss AM/PM (12 h)", keying="DTR",
+                        timestamp_zone="Asia/Kolkata")
     s.macros[0] = ["CQ", "CQ TEST {MYCALL}"]
     config.save_settings(s, p)
     r = config.load_settings(p)
     assert (r.rig, r.civ_address, r.compute_mode, r.font_size, r.colormap, r.timestamp_format, r.keying) == \
-           ("IC-7300MK2", 0xB6, "Hybrid CPU+GPU", 18, "Magma", "Local 12h", "DTR")
+           ("IC-7300MK2", 0xB6, "Hybrid CPU+GPU", 18, "Magma", "hh:mm:ss AM/PM (12 h)", "DTR")
+    assert r.timestamp_zone == "Asia/Kolkata"
     assert r.macros[0] == ["CQ", "CQ TEST {MYCALL}"]
     p.write_text('{"font_size": "huge", "theme": "Light", "unknown_key": 1}')
     r2 = config.load_settings(p)

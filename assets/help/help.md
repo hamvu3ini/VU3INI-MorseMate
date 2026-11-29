@@ -90,6 +90,13 @@ Both buttons are in the rig strip and both **transmit**. MorseMate asks for conf
 - SWR readings come from the radio's meter (scales from Hamlib's calibration tables), so they match the radio's own display, not a precision bridge.
 - Power, duration, safety limit and the confirmation prompt are in **Settings > Radio & CAT/CI-V**.
 
+## Editing the F1-F12 macros
+
+- Click **Edit macros...** above the macro buttons, or right-click any macro button and choose **Edit F<n> macro...**. Both open Settings on the **Macros (F1-F12)** tab.
+- Select a row, then change its **button label** (up to 14 characters) and the **text sent**. Click a tag button such as {HISCALL} to insert it at the cursor. **Sends:** shows exactly what will be keyed, using the logger's current call, name and RST.
+- **Reset this macro** / **Reset all 12 to defaults** restore the built-in macros. **Export...** / **Import...** save or load all 12 as a .json file, so you can keep contest and rag-chew sets.
+- Click **OK** to save. The buttons update straight away.
+
 ## Macro tags
 
 Macros are edited in Settings > Macros. Tags are replaced when the macro is sent:
@@ -123,13 +130,40 @@ Prosigns can be typed as <AR>, <SK>, <BT>, <KN>. Radios have no prosign command,
 | Ctrl+S | Save RX transcript |
 | Ctrl+F | Find in RX text |
 | Ctrl+, | Settings |
+| Right-click a macro button | Edit that macro |
 | Ctrl+D | Toggle dark/light theme |
+
+## Time zone for timestamps
+
+- Settings > **Storage, Logging & Time** > **Timestamp time zone** sets the zone used for the timestamps in the **RX** and **TX** windows and for the second clock in the status bar.
+- Type part of a city to search. For example, type **Kolkata** to get *Kolkata (India) - Asia/Kolkata (UTC+05:30)*. Choose **UTC** for normal amateur radio practice, or **System local time** to follow Windows.
+- Daylight saving time is handled automatically for zones that use it (for example Europe/London, America/New_York).
+- **Timestamp format**: 24-hour, 12-hour AM/PM, ISO-8601, or date + time. **Preview** shows the result.
+- Untick **Timestamp transmitted text in the TX window too** if you don't want stamps on sent text.
+- ADIF log times are always written in **UTC**, as the ADIF standard requires.
+
+## The (i) information icons
+
+Every control and every Settings option has a small **(i)** icon next to it. Rest the mouse on it to see what the control does; the explanation disappears as soon as the mouse moves away.
 
 ## ADIF logging
 
 Fill **Call**, **RST sent/rcvd**, **Name** and **QTH** in the logger and press **Log QSO** (Ctrl+L). The QSO is appended to an ADIF 3.1 file (one file per day) in the ADIF folder chosen in Settings > Storage. Frequency and band come from the radio.
 
 **Click-to-capture**: double-click a callsign in the RX pane to put it into Call; double-click an RST such as 599 or 5NN to put it into RST rcvd. Right-click for more options.
+
+## Updating MorseMate
+
+MorseMate updates come from the GitHub page **github.com/hamvu3ini/VU3INI-MorseMate**.
+
+- Click **Updates** in the top bar (or Settings > Audio & Decoder > **Check for MorseMate updates now...**). The window shows your version, the latest version and what's new. Click **Download & install**.
+  - **Installed with the Setup program:** the new installer is downloaded, its SHA-256 checksum is verified, and it runs silently over the old version. MorseMate closes and restarts by itself.
+  - **Run from the source folder (Run_MorseMate.bat):** the new program files are copied in. Your .venv, settings, logs and macros are kept. Click **Restart MorseMate now**; Run_MorseMate.bat installs any new packages it needs.
+  - **Git checkout:** the update is pulled with git.
+- MorseMate checks once a day at start-up and shows **Update x.y.z** in the top bar when a new version exists. Nothing is installed without your OK. Turn this off in Settings > Audio & Decoder. The **Offline mode lock** blocks all network access.
+- **Skip this version** hides the reminder until the next version comes out.
+- Source copies can also double-click **Update_MorseMate.bat**.
+- Settings, ADIF logs, transcripts and macros are stored in %APPDATA%\VU3INI MorseMate and Documents\VU3INI MorseMate, so updates never touch them.
 
 ## Troubleshooting COM and audio
 

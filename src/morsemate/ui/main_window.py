@@ -4,6 +4,7 @@ from __future__ import annotations
 import concurrent.futures as cf
 import datetime as dt
 import logging
+import os
 import threading
 from pathlib import Path
 
@@ -11,11 +12,11 @@ import numpy as np
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QSlider, QSpinBox, QSplitter, QStatusBar,
                                QTextEdit, QVBoxLayout, QWidget)
 
-from .. import adif, audio, i18n
+from .. import adif, audio, i18n, timefmt
 from ..compute import ComputeManager
 from ..config import Settings, save_settings
 from ..deepcw import DecodeUpdate
@@ -28,6 +29,7 @@ from ..version import FOOTER_TEXT, VERSION
 from . import theme as themes
 from .about import AboutDialog
 from .help_window import HelpWindow
+from .info import InfoIcon, with_info
 from .logo import circular_logo
 from .settings_dialog import SettingsDialog
 from .waterfall import WaterfallWidget
@@ -56,18 +58,12 @@ class RigBridge(QObject):
     tx_done = Signal(int, bool)
     swr_sample = Signal(float)
     test_done = Signal(str, str)         # kind ("tune" | "swr"), message
+    update_info = Signal(object)         # updater.UpdateInfo from the background check
 
 
-def format_timestamp(fmt: str, when: dt.datetime | None = None) -> str:
-    when = when or dt.datetime.now(dt.timezone.utc)
-    if fmt == "UTC ISO-8601":
-        return when.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if fmt == "UTC HH:MM:SS":
-        return when.astimezone(dt.timezone.utc).strftime("%H:%M:%SZ")
-    local = when.astimezone()
-    if fmt == "Local 12h":
-        return local.strftime("%I:%M:%S %p")
-    return local.strftime("%H:%M:%S")
+def format_timestamp(fmt: str, when: dt.datetime | None = None, zone: str = "UTC") -> str:
+    """Timestamp in the chosen time zone (see morsemate.timefmt)."""
+    return timefmt.format_timestamp(fmt, zone, when)
 
 
 class RxPane(QTextEdit):
@@ -227,6 +223,9 @@ class MainWindow(QMainWindow):
             except ValueError:
                 pass
         self._start_hardware = start_hardware
+        self.pending_update = None
+        if start_hardware and not os.environ.get("MORSEMATE_NO_UPDATE_CHECK"):
+            QTimer.singleShot(5000, self.startup_update_check)
 
     # ================================================================ UI
     def _build_ui(self) -> None:
@@ -263,8 +262,13 @@ class MainWindow(QMainWindow):
         self.settings_btn = QPushButton(tr("settings", "Settings"))
         self.help_btn = QPushButton(tr("help", "Help (F1)"))
         self.about_btn = QPushButton(tr("about", "About"))
-        for b in (self.theme_btn, self.settings_btn, self.help_btn, self.about_btn):
+        self.update_btn = QPushButton("\u21e9 Updates")
+        self.update_btn.setObjectName("UpdateButton")
+        for b, key in ((self.theme_btn, "theme"), (self.settings_btn, "settings"), (self.update_btn, "updates"),
+                       (self.help_btn, None), (self.about_btn, None)):
             hl.addWidget(b)
+            if key:
+                hl.addWidget(InfoIcon(key))
         root.addWidget(header)
 
         # ---- rig strip
@@ -318,28 +322,32 @@ class MainWindow(QMainWindow):
         self.pitch.setSuffix(" Hz")
         self.abort_btn = QPushButton(tr("abort", "TX ABORT (ESC)"))
         self.abort_btn.setObjectName("Danger")
-        row1 = [(QLabel("Rig"), self.rig_combo), (QLabel("COM"), self.port_combo), (None, self.port_refresh),
-                (QLabel("Audio in"), self.audio_combo), (None, self.connect_btn)]
+        row1 = [(QLabel("Rig"), self.rig_combo, "rig"), (QLabel("COM"), self.port_combo, "com"),
+                (None, self.port_refresh, "refresh"), (QLabel("Audio in"), self.audio_combo, "audio_in"),
+                (None, self.connect_btn, "connect")]
         col = 0
-        for lbl, w in row1:
+        for lbl, w, key in row1:
             if lbl:
                 g.addWidget(lbl, 0, col)
                 col += 1
-            g.addWidget(w, 0, col)
+            g.addWidget(with_info(w, key), 0, col)
             col += 1
         g.addWidget(self.vfo_a, 0, col)
-        g.addWidget(self.vfo_b, 0, col + 1)
+        g.addWidget(with_info(self.vfo_b, "vfo"), 0, col + 1)
         g.addWidget(self.freq, 0, col + 2, 2, 1)
-        g.addWidget(self.freq_edit, 0, col + 3)
-        g.addWidget(self.abort_btn, 0, col + 4, 2, 1)
-        r2 = [(QLabel("Mode"), self.mode_combo), (QLabel("Filter"), self.filter_combo),
-              (QLabel("Keyer"), self.wpm_slider), (None, self.wpm_spin), (QLabel("BK-IN"), self.bkin),
-              (QLabel("Pitch"), self.pitch)]
+        g.addWidget(with_info(self.freq_edit, "freq"), 0, col + 3)
+        g.addWidget(with_info(self.abort_btn, "abort"), 0, col + 4, 2, 1)
+        r2 = [(QLabel("Mode"), self.mode_combo, "mode"), (QLabel("Filter"), self.filter_combo, "filter"),
+              (QLabel("Keyer"), self.wpm_slider, None), (None, self.wpm_spin, "wpm"),
+              (QLabel("BK-IN"), self.bkin, "bkin"), (QLabel("Pitch"), self.pitch, "pitch")]
         h2 = QHBoxLayout()
-        for lbl, w in r2:
+        for lbl, w, key in r2:
             if lbl:
                 h2.addWidget(lbl)
             h2.addWidget(w)
+            if key:
+                h2.addWidget(InfoIcon(key))
+                h2.addSpacing(4)
         self.tune_btn = QPushButton("TUNE")
         self.tune_btn.setObjectName("TuneButton")
         self.tune_btn.setToolTip("Start the radio's internal antenna tuner (ATU)")
@@ -351,7 +359,9 @@ class MainWindow(QMainWindow):
         self.swr_lbl.setMinimumWidth(80)
         h2.addSpacing(12)
         h2.addWidget(self.tune_btn)
+        h2.addWidget(InfoIcon("tune"))
         h2.addWidget(self.swr_btn)
+        h2.addWidget(InfoIcon("swr"))
         h2.addWidget(self.swr_lbl)
         h2.addStretch(1)
         g.addLayout(h2, 1, 0, 1, col)
@@ -391,12 +401,18 @@ class MainWindow(QMainWindow):
         self.open_wav = QPushButton("Open WAV...")
         self.rec_btn = QPushButton("● Rec")
         self.rec_btn.setCheckable(True)
-        for w in (self.rx_btn, self.autotune_btn, QLabel("BW"), self.bw_combo, self.marker_lbl, self.model_combo,
-                  self.nr_chk, self.level, self.snr_lbl, self.conf_lbl):
+        for w, key in ((self.rx_btn, "start_rx"), (self.autotune_btn, "autotune"), (QLabel("BW"), None),
+                       (self.bw_combo, "bw"), (self.marker_lbl, "marker"), (self.model_combo, "model"),
+                       (self.nr_chk, "nr"), (self.level, "level"), (self.snr_lbl, "snr"), (self.conf_lbl, "conf")):
             ctrl.addWidget(w)
+            if key:
+                ctrl.addWidget(InfoIcon(key))
+                ctrl.addSpacing(3)
         ctrl.addStretch(1)
         ctrl.addWidget(self.open_wav)
+        ctrl.addWidget(InfoIcon("open_wav"))
         ctrl.addWidget(self.rec_btn)
+        ctrl.addWidget(InfoIcon("rec"))
         wl.addLayout(ctrl)
         self.waterfall = WaterfallWidget()
         self.waterfall.set_marker(self.s.pitch_hz)
@@ -411,6 +427,7 @@ class MainWindow(QMainWindow):
         rl.setContentsMargins(8, 6, 8, 6)
         rxbar = QHBoxLayout()
         rxbar.addWidget(QLabel("<b>RX</b>"))
+        rxbar.addWidget(InfoIcon("rx_pane"))
         self.find_edit = QLineEdit()
         self.find_edit.setPlaceholderText("Search / filter decoded text (Ctrl+F)")
         self.find_edit.setClearButtonEnabled(True)
@@ -418,8 +435,11 @@ class MainWindow(QMainWindow):
         self.clear_btn = QPushButton("Clear")
         self.save_txt = QPushButton("Export .txt")
         self.save_log = QPushButton("Export .log")
-        for w in (self.find_edit, self.filter_chk, self.clear_btn, self.save_txt, self.save_log):
+        for w, key in ((self.find_edit, "rx_find"), (self.filter_chk, "rx_filter"), (self.clear_btn, None),
+                       (self.save_txt, None), (self.save_log, "rx_export")):
             rxbar.addWidget(w)
+            if key:
+                rxbar.addWidget(InfoIcon(key))
         rl.addLayout(rxbar)
         self.rx = RxPane()
         self.rx_filtered = QPlainTextEdit()
@@ -443,9 +463,16 @@ class MainWindow(QMainWindow):
         left = QVBoxLayout()
         txh = QHBoxLayout()
         txh.addWidget(QLabel("<b>TX</b>"))
+        txh.addWidget(InfoIcon("tx_log"))
         self.live_chk = QCheckBox("Live type-ahead (send each word)")
         txh.addWidget(self.live_chk)
+        txh.addWidget(InfoIcon("live"))
         txh.addStretch(1)
+        self.edit_macros_btn = QPushButton("\u270e Edit macros...")
+        self.edit_macros_btn.setObjectName("EditMacros")
+        self.edit_macros_btn.setToolTip("Change the labels and text of the F1-F12 macro buttons")
+        txh.addWidget(self.edit_macros_btn)
+        txh.addWidget(InfoIcon("edit_macros"))
         self.tx_state = QLabel("")
         txh.addWidget(self.tx_state)
         left.addLayout(txh)
@@ -457,15 +484,18 @@ class MainWindow(QMainWindow):
         self.tx_input = QLineEdit()
         self.tx_input.setObjectName("TxInput")
         self.tx_input.setPlaceholderText("Type text to send and press Enter (ESC aborts)")
-        left.addWidget(self.tx_input)
+        left.addWidget(with_info(self.tx_input, "tx_input"))
         mgrid = QGridLayout()
         self.macro_btns: list[QPushButton] = []
         for i in range(12):
             b = QPushButton()
             b.setObjectName("Macro")
             b.clicked.connect(lambda _=False, n=i: self.send_macro(n))
+            b.setContextMenuPolicy(Qt.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda pos, n=i: self._macro_menu(n, pos))
             mgrid.addWidget(b, i // 6, i % 6)
             self.macro_btns.append(b)
+        mgrid.addWidget(InfoIcon("macros"), 0, 6, 2, 1, Qt.AlignVCenter)
         left.addLayout(mgrid)
         tl.addLayout(left, 3)
 
@@ -481,23 +511,25 @@ class MainWindow(QMainWindow):
         for e in (self.log_rst_s, self.log_rst_r):
             e.setMaximumWidth(60)
         lg.addWidget(QLabel("Call"), 0, 0)
-        lg.addWidget(self.log_call, 0, 1)
+        lg.addWidget(with_info(self.log_call, "log_call"), 0, 1)
         lg.addWidget(QLabel("RST s/r"), 0, 2)
         rr = QHBoxLayout()
         rr.addWidget(self.log_rst_s)
         rr.addWidget(self.log_rst_r)
+        rr.addWidget(InfoIcon("log_rst"))
         lg.addLayout(rr, 0, 3)
         lg.addWidget(QLabel("Name"), 1, 0)
-        lg.addWidget(self.log_name, 1, 1)
+        lg.addWidget(with_info(self.log_name, "log_name"), 1, 1)
         lg.addWidget(QLabel("QTH"), 1, 2)
-        lg.addWidget(self.log_qth, 1, 3)
+        lg.addWidget(with_info(self.log_qth, "log_qth"), 1, 3)
         lg.addWidget(QLabel("Note"), 2, 0)
-        lg.addWidget(self.log_comment, 2, 1, 1, 3)
+        lg.addWidget(with_info(self.log_comment, "log_note"), 2, 1, 1, 3)
         self.log_btn = QPushButton("Log QSO (Ctrl+L)")
         self.log_btn.setObjectName("Primary")
         self.log_clear = QPushButton("Clear")
         lb = QHBoxLayout()
         lb.addWidget(self.log_btn)
+        lb.addWidget(InfoIcon("log_btn"))
         lb.addWidget(self.log_clear)
         lg.addLayout(lb, 3, 0, 1, 4)
         self.log_list = QListWidget()
@@ -525,8 +557,11 @@ class MainWindow(QMainWindow):
         self.dev_lbl.setObjectName("ComputeLabel")
         self.wpm_lbl = QLabel("RX WPM --")
         self.cat_lbl = QLabel("CAT: disconnected")
-        for w in (self.utc_lbl, self.local_lbl, self.dev_lbl, self.wpm_lbl, self.cat_lbl):
+        for w, key in ((self.utc_lbl, None), (self.local_lbl, "clock"), (self.dev_lbl, "compute"),
+                       (self.wpm_lbl, "rx_wpm"), (self.cat_lbl, "cat")):
             sb.addPermanentWidget(w)
+            if key:
+                sb.addPermanentWidget(InfoIcon(key))
         self._update_macro_labels()
         self._set_badge(False)
         self._update_marker_label()
@@ -550,9 +585,12 @@ class MainWindow(QMainWindow):
         rb.tx_done.connect(self._on_tx_done)
 
         self.theme_btn.clicked.connect(self.toggle_theme)
-        self.settings_btn.clicked.connect(self.open_settings)
+        self.settings_btn.clicked.connect(lambda: self.open_settings())
+        self.edit_macros_btn.clicked.connect(lambda: self.open_settings(macro_row=0))
         self.help_btn.clicked.connect(self.open_help)
         self.about_btn.clicked.connect(lambda: AboutDialog(self).exec())
+        self.update_btn.clicked.connect(lambda: self.open_updates())
+        rb.update_info.connect(self._on_update_info)
         self.port_refresh.clicked.connect(lambda: (self._refresh_ports(), self._refresh_audio()))
         self.connect_btn.clicked.connect(self.toggle_connect)
         self.abort_btn.clicked.connect(self.abort_tx)
@@ -594,7 +632,7 @@ class MainWindow(QMainWindow):
 
         sc = [("F1", self.open_help), ("Escape", self.abort_tx), ("F9", lambda: self.rx_btn.toggle()),
               ("Ctrl+T", self.autotune), ("Ctrl+L", self.log_qso), ("Ctrl+S", lambda: self.export_rx(".txt")),
-              ("Ctrl+F", lambda: self.find_edit.setFocus()), ("Ctrl+,", self.open_settings),
+              ("Ctrl+F", lambda: self.find_edit.setFocus()), ("Ctrl+,", lambda: self.open_settings()),
               ("Ctrl+D", self.toggle_theme)]
         self.shortcuts = []
         for key, fn in sc:
@@ -842,6 +880,10 @@ class MainWindow(QMainWindow):
         c.movePosition(QTextCursor.End)
         if self.tx_log.document().characterCount() > 1:
             c.insertText("\n")
+        if self.s.timestamp_tx:
+            tfmt = QTextCharFormat()
+            tfmt.setForeground(QColor(themes.palette(self.s.theme)["muted"]))
+            c.insertText(f"[{self.stamp()}] ", tfmt)
         start = c.position()
         pend = QTextCharFormat()
         pend.setForeground(QColor(themes.palette(self.s.theme)["muted"]))
@@ -983,6 +1025,10 @@ class MainWindow(QMainWindow):
             self._poll_rig()
 
     # ================================================================ RX
+    def stamp(self, when: dt.datetime | None = None) -> str:
+        """Timestamp for the RX / TX panes in the user's chosen zone and format."""
+        return format_timestamp(self.s.timestamp_format, when, self.s.timestamp_zone)
+
     def _engine_config(self) -> EngineConfig:
         s = self.s
         return EngineConfig(model=self.model_combo.currentData(), marker_hz=self.waterfall.marker,
@@ -1051,7 +1097,7 @@ class MainWindow(QMainWindow):
             self.show_banner(f"Cannot open WAV: {exc}")
             return
         self.engine.start(src)
-        self.rx.add("", "", format_timestamp(self.s.timestamp_format) + f" file {Path(path).name}")
+        self.rx.add("", "", self.stamp() + f" file {Path(path).name}")
 
     def _on_file_finished(self) -> None:
         self.show_banner("WAV file decoded.", 4000)
@@ -1109,7 +1155,7 @@ class MainWindow(QMainWindow):
         stamp = None
         if upd.committed.strip():
             if self.last_rx_time is None or (now - self.last_rx_time).total_seconds() > 10:
-                stamp = format_timestamp(self.s.timestamp_format, now)
+                stamp = self.stamp(now)
             self.last_rx_time = now
             self._append_transcript(upd.committed, stamp)
         committed = upd.committed
@@ -1156,7 +1202,7 @@ class MainWindow(QMainWindow):
         text = self.rx.confirmed_text()
         if ext == ".log":
             header = (f"# VU3INI MorseMate {VERSION} RX log\n# Station {self.s.callsign}  Rig {self.s.rig}  "
-                      f"Freq {self.freq.text()}  Exported {format_timestamp('UTC ISO-8601')}\n")
+                      f"Freq {self.freq.text()}  Exported {format_timestamp('ISO-8601 date + time')}\n")
             text = header + text
         path.write_text(text + "\n", encoding="utf-8")
         self.show_banner(f"Saved {path.name}", 3000)
@@ -1264,8 +1310,23 @@ class MainWindow(QMainWindow):
         self.help_window.raise_()
         self.help_window.search.setFocus()
 
-    def open_settings(self) -> None:
-        dlg = SettingsDialog(self.s, self.compute.hw, self)
+    def _macro_menu(self, n: int, pos) -> None:
+        m = QMenu(self)
+        m.addAction(f"Send F{n + 1}  (Ctrl+F{n + 1})", lambda: self.send_macro(n))
+        m.addAction(f"Edit F{n + 1} macro...", lambda: self.open_settings(macro_row=n))
+        m.exec(self.macro_btns[n].mapToGlobal(pos))
+
+    def _preview_values(self) -> dict[str, str]:
+        vals = self.macro_values()
+        for k, sample in (("{HISCALL}", "W1AW"), ("{RST}", "599"), ("{NAME}", "HIRAM"), ("{QTH}", "NEWINGTON")):
+            vals[k] = vals.get(k) or sample
+        return vals
+
+    def open_settings(self, macro_row: int | None = None) -> None:
+        dlg = SettingsDialog(self.s, self.compute.hw, self, self._preview_values())
+        self.settings_dialog = dlg
+        if macro_row is not None:
+            dlg.select_macro(macro_row)
         if dlg.exec():
             old = self.s
             self.s = dlg.result_settings()
@@ -1297,11 +1358,57 @@ class MainWindow(QMainWindow):
                 self.engine.reconfigure(self._engine_config())
             self._save()
 
+    # ================================================================ updates
+    def startup_update_check(self, force: bool = False) -> None:
+        """Background check at most once a day (Settings > Audio & Decoder > Software update)."""
+        from .update_dialog import needs_daily_check
+        s = self.s
+        if s.offline_lock or not s.check_updates_startup:
+            return
+        if not force and not needs_daily_check(s.last_update_check):
+            return
+        from .. import updater
+
+        def work():
+            info = updater.check_software(s.update_repo, s.offline_lock)
+            self.rbridge.update_info.emit(info)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_info(self, info) -> None:
+        if info.error:
+            return
+        self.s.last_update_check = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        self._save()
+        if info.available and info.latest != self.s.skipped_version:
+            self.pending_update = info
+            self.update_btn.setText(f"\u21e9 Update {info.latest}")
+            self.update_btn.setObjectName("Primary")
+            self.update_btn.setStyle(self.update_btn.style())
+            self.show_banner(f"MorseMate {info.latest} is available - click 'Update {info.latest}' to install.",
+                             15000)
+
+    def open_updates(self) -> None:
+        from .update_dialog import UpdateDialog
+        dlg = UpdateDialog(self.s.update_repo, self.s.offline_lock, self, self.pending_update)
+        self.update_dialog = dlg
+        dlg.exec()
+        if dlg.skip_requested and dlg.info:
+            self.s.skipped_version = dlg.info.latest
+            self.update_btn.setText("\u21e9 Updates")
+            self.update_btn.setObjectName("")
+            self.update_btn.setStyle(self.update_btn.style())
+            self._save()
+
     # ================================================================ misc
     def _tick(self) -> None:
         now = dt.datetime.now(dt.timezone.utc)
         self.utc_lbl.setText(f"UTC {now:%H:%M:%S}")
-        self.local_lbl.setText(f"Local {now.astimezone():%H:%M:%S}")
+        zone = self.s.timestamp_zone
+        if zone.upper() == "UTC":
+            self.local_lbl.setText(f"Local {now.astimezone():%H:%M:%S}")
+        else:
+            self.local_lbl.setText(f"{timefmt.short_name(zone, now)} {timefmt.localize(zone, now):%H:%M:%S}")
+        self.local_lbl.setToolTip(f"Timestamp zone: {timefmt.label(zone, now)} (Settings > Storage)")
 
     def _save(self) -> None:
         self.s.window_geometry = bytes(self.saveGeometry()).hex()

@@ -22,7 +22,10 @@ DEFAULT_MACROS = [
     ("73", "73 ES GUD DX <SK>"),
 ]
 
-TIMESTAMP_FORMATS = ("UTC ISO-8601", "UTC HH:MM:SS", "Local 24h", "Local 12h")
+from .timefmt import TIME_FORMATS as TIMESTAMP_FORMATS  # noqa: E402
+
+LEGACY_TIMESTAMP = {"UTC ISO-8601": ("ISO-8601 date + time", "UTC"), "UTC HH:MM:SS": ("HH:MM:SS (24 h)", "UTC"),
+                    "Local 24h": ("HH:MM:SS (24 h)", "System"), "Local 12h": ("hh:mm:ss AM/PM (12 h)", "System")}
 COLOR_MAPS = ("Viridis", "Magma", "Classic Amber", "Monochrome Green")
 MODEL_CHOICES = ("Standard model.onnx", "Narrow/Fast model_narrow.onnx", "ggmorse DSP fallback")
 
@@ -64,6 +67,10 @@ class Settings:
     skimmer_channels: int = 0
     offline_lock: bool = False
     update_url: str = "https://api.github.com/repos/e04/deepcw-engine/commits?per_page=1"
+    update_repo: str = "hamvu3ini/VU3INI-MorseMate"
+    check_updates_startup: bool = True
+    last_update_check: str = ""
+    skipped_version: str = ""
     # compute
     compute_mode: str = "Auto"
     cuda_device: int = 0
@@ -91,7 +98,9 @@ class Settings:
     adif_dir: str = ""
     transcript_dir: str = ""
     wav_dir: str = ""
-    timestamp_format: str = "UTC HH:MM:SS"
+    timestamp_format: str = "HH:MM:SS (24 h)"
+    timestamp_zone: str = "UTC"                  # "UTC", "System", IANA name (e.g. Asia/Kolkata) or "UTC+05:30"
+    timestamp_tx: bool = True
     autosave_transcript: bool = True
     # misc
     wpm: int = 20
@@ -130,8 +139,15 @@ def load_settings(path: Path | None = None) -> Settings:
             if isinstance(default, (int, float)) and not isinstance(default, bool) and not isinstance(v, (int, float)):
                 continue
             setattr(s, k, v)
-    if not isinstance(s.macros, list) or len(s.macros) != 12:
+    if not isinstance(s.macros, list) or len(s.macros) != 12 or \
+            not all(isinstance(m, list) and len(m) == 2 for m in s.macros):
         s.macros = [list(m) for m in DEFAULT_MACROS]
+    if s.timestamp_format in LEGACY_TIMESTAMP:          # settings saved by v1.0.x
+        s.timestamp_format, zone = LEGACY_TIMESTAMP[s.timestamp_format]
+        if "timestamp_zone" not in data:
+            s.timestamp_zone = zone
+    if s.timestamp_format not in TIMESTAMP_FORMATS:
+        s.timestamp_format = TIMESTAMP_FORMATS[0]
     return s
 
 

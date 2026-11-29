@@ -6,3 +6,5 @@ dist/
 vendor/
 installer/drivers/
 .pytest_cache/
+Publish_log.txt
+*.part
